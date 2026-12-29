@@ -1,3 +1,5 @@
+import type { Site } from './site.ts'
+
 export interface Category { id: number; name: string }
 export interface Image { url: string; thumb?: string }
 
@@ -19,7 +21,7 @@ export interface Product extends Omit<ProductCard, 'image'> {
   images: Image[]
 }
 
-export interface Catalog { categories: Category[]; products: ProductCard[] }
+export interface Catalog { categories: Category[]; products: ProductCard[]; site: Site }
 
 export interface OrderItem { productId: number; title: string; price: number; qty: number }
 

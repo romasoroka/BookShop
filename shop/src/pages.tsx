@@ -1,26 +1,18 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
-import { finalPrice, MAX_QTY, money } from '../shared/shop.ts'
-import type { Product, ProductCard } from '../shared/types.ts'
+import { finalPrice, MAX_QTY, money, similar, SORTS, sortProducts } from '../shared/shop.ts'
+import { ABOUT } from '../shared/site.ts'
+import type { Product } from '../shared/types.ts'
 import { api, ApiError, message } from './api.ts'
+import { Blocks, Html } from './blocks.tsx'
 import { useDialogs } from './dialogs.tsx'
 import { Icon } from './icons.tsx'
 import { useStore } from './store.tsx'
 import { Card, cleanHtml, Cover, Notice, useTitle, WithCatalog } from './ui.tsx'
 
-const ShopLink = () => <div className="d-flex justify-content-end"><Link className="badge badge-link bg-danger text-decoration-none fs-5 py-2" to="/shop">Перейти до магазину</Link></div>
-
-const Section = ({ icon, title, products, sale, eager = 0 }: { icon: ReactNode; title: string; products: ProductCard[]; sale?: boolean; eager?: number }) => (
-  <section className="row mb-4">
-    <div className="col-12"><h2 className="section-title border-bottom pb-2 mb-3">{icon} {title}</h2></div>
-    {products.map((p, i) => <div key={p.id} className="col-lg-3 col-md-4 col-6 mb-4"><Card p={p} sale={sale} eager={i < eager} /></div>)}
-    <ShopLink />
-  </section>
-)
-
 export function Home() {
   useTitle('RidneShop')
-  const products = useStore().catalog?.products ?? []
+  const { catalog, site } = useStore()
   const { success } = useDialogs()
   const location = useLocation(), navigate = useNavigate()
   const order = (location.state as { order?: number } | null)?.order
@@ -31,31 +23,7 @@ export function Home() {
       .then((ok) => { if (ok) navigate('/', { replace: true }) })
   }, [order])
 
-  const best = products.filter((p) => p.best).slice(0, 16)
-  const sale = products.filter((p) => p.discount > 0).sort((a, b) => b.discount - a.discount).slice(0, 16)
-  return (
-    <div className="container-fluid px-0 px-sm-2">
-      <section className="hero row py-4 bg-light mb-4 mt-3 mx-0">
-        <div className="col-12 text-center">
-          <h1 className="display-4 fw-bold d-none d-sm-block">Книги українською в Польщі</h1>
-          <div className="bg-light p-4 rounded shadow-sm text-start">
-            <h3 className="mb-1 text-primary d-flex align-items-center"><img src="/logo.png" alt="" width="35" height="35" className="me-2" />RidneShop.pl</h3>
-            <div className="ms-5 text-primary d-sm-none fw-medium"><span className="d-block">Перевірене джерело</span><span className="d-block">Літератури</span><span className="d-block">Для дітей та дорослих</span></div>
-            <ul className="fs-5 ps-3 mb-0 d-none d-sm-block">
-              <li className="mb-2"><strong>Українські книги</strong> з доставкою по всій Польщі</li>
-              <li className="mb-2"><strong>Казки, розвиваючі книжки та інтерактивні планшети для малюків, а також книги для дорослих — про саморозвиток, мотивацію та кохання.</strong></li>
-              <li className="mb-2"><strong>Швидке оформлення замовлень</strong> без реєстрації і постійне оновлення асортименту</li>
-            </ul>
-          </div>
-        </div>
-      </section>
-      <WithCatalog>
-        {best.length > 0 && <Section icon={<Icon name="star-fill" className="me-2 text-warning" />} title="Хіти продажу" products={best} eager={4} />}
-        {sale.length > 0 && <Section icon={<Icon name="percent" className="me-2 text-danger" />} title="Найкращі пропозиції" products={sale} sale />}
-        {!best.length && !sale.length && <Section icon={<Icon name="book" className="me-2 text-primary" />} title="Новинки" products={products.slice(0, 16)} eager={4} />}
-      </WithCatalog>
-    </div>
-  )
+  return <div className="mt-4"><WithCatalog>{catalog && site && <Blocks blocks={site.blocks} catalog={catalog} />}</WithCatalog></div>
 }
 
 const PAGE = 24
@@ -67,7 +35,8 @@ export function Shop() {
   const [shown, setShown] = useState(PAGE)
   const [openFilters, setOpenFilters] = useState(false)
   const q = params.get('q') ?? '', cat = params.get('cat') ?? ''
-  const kids = params.has('kids'), adults = params.has('adults'), best = params.has('best'), sale = params.has('sale')
+  const kids = params.has('kids'), adults = params.has('adults'), best = params.has('best'), sale = params.has('sale'), stock = params.has('stock')
+  const sort = params.get('sort') ?? ''
 
   const set = (key: string, value: string) => {
     setShown(PAGE)
@@ -76,13 +45,12 @@ export function Shop() {
 
   const list = useMemo(() => {
     const needle = q.trim().toLocaleLowerCase('uk')
-    return (catalog?.products ?? []).filter((p) =>
-      (!cat || p.categoryId === Number(cat)) && (kids === adults || p.kids === kids) && (!best || p.best) && (!sale || p.discount > 0) &&
-      (!needle || `${p.title} ${p.author}`.toLocaleLowerCase('uk').includes(needle)))
-      .sort((a, b) => Number(b.available) - Number(a.available))
-  }, [catalog, q, cat, kids, adults, best, sale])
+    return sortProducts((catalog?.products ?? []).filter((p) =>
+      (!cat || p.categoryId === Number(cat)) && (kids === adults || p.kids === kids) && (!best || p.best) && (!sale || p.discount > 0) && (!stock || p.available) &&
+      (!needle || `${p.title} ${p.author}`.toLocaleLowerCase('uk').includes(needle))), sort)
+  }, [catalog, q, cat, kids, adults, best, sale, stock, sort])
 
-  const active = [cat, kids, adults, best, sale].filter(Boolean).length
+  const active = [cat, kids, adults, best, sale, stock].filter(Boolean).length
   const check = (key: string, on: boolean, label: string) => (
     <div className="form-check"><input className="form-check-input" type="checkbox" id={key} checked={on} onChange={(e) => set(key, e.target.checked ? '1' : '')} /><label className="form-check-label" htmlFor={key}>{label}</label></div>
   )
@@ -95,10 +63,11 @@ export function Shop() {
         <button className="btn btn-outline-primary w-100 d-md-none" aria-expanded={openFilters} onClick={() => setOpenFilters(!openFilters)}><Icon name="funnel-fill" className="me-2" />Фільтри{active > 0 && ` (${active})`}</button>
         <div className={`card shadow-sm border-0 p-3 sticky-md-top mt-2 mt-md-0 d-md-flex${openFilters ? '' : ' d-none'}`} style={{ top: 90, maxHeight: 'calc(100vh - 110px)', overflowY: 'auto', zIndex: 1 }}>
           <h5 className="mb-3 d-flex align-items-center"><Icon name="funnel-fill" className="me-2 text-primary" />Фільтри</h5>
+          <div className="mb-4">{check('stock', stock, 'Є в наявності')}</div>
           <div className="mb-4">{category('', 'Всі категорії')}{catalog?.categories.map((c) => category(String(c.id), c.name))}</div>
           <div className="mb-4"><h6 className="border-bottom pb-2">Вікова група</h6>{check('kids', kids, 'Для дітей')}{check('adults', adults, 'Для дорослих')}</div>
           <div className="mb-4"><h6 className="border-bottom pb-2">Статус</h6>{check('best', best, 'Хіти продажів')}{check('sale', sale, 'Товари зі знижкою')}</div>
-          <button className="btn btn-primary w-100" disabled={!active} onClick={() => { setShown(PAGE); setParams(q ? { q } : {}, { replace: true }) }}><Icon name="filter-circle" className="me-2" />Скинути</button>
+          <button className="btn btn-primary w-100" disabled={!active} onClick={() => { setShown(PAGE); setParams({ ...(q && { q }), ...(sort && { sort }) }, { replace: true }) }}><Icon name="filter-circle" className="me-2" />Скинути</button>
         </div>
       </div>
       <div className="col-lg-9 col-md-8">
@@ -107,6 +76,7 @@ export function Shop() {
           <input className="form-control me-2" type="search" placeholder="Пошук за назвою або автором" aria-label="Пошук" value={q} onChange={(e) => set('q', e.target.value)} />
           <button className="btn btn-outline-primary">Пошук</button>
         </form>
+        <label className="d-flex align-items-center justify-content-end gap-2 mb-3"><span className="text-nowrap">Сортування:</span><select className="form-select form-select-sm w-auto" value={sort} onChange={(e) => set('sort', e.target.value)}>{Object.entries(SORTS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
         <WithCatalog>
           {!list.length && <Notice text="Нічого не знайдено. Спробуйте змінити пошук або фільтри." />}
           <div className="row">{list.slice(0, shown).map((p, i) => <div key={p.id} className="col-lg-4 col-6 mb-4"><Card p={p} eager={i < 6} /></div>)}</div>
@@ -145,7 +115,9 @@ export function ProductPage() {
   const images = product?.images ?? []
   const category = catalog?.categories.find((c) => c.id === p.categoryId)
   const go = (step: number) => setPhoto((photo + step + images.length) % images.length)
+  const alike = similar(catalog?.products ?? [], p)
   return (
+    <>
     <div className="card shadow border-0 mt-4">
       <div className="card-header bg-dark bg-gradient py-4 text-center border-0">
         <h2 className="text-white fw-bold mb-2">{p.title}</h2><p className="text-white-50 mb-0 fs-5">{p.author}</p>
@@ -180,7 +152,7 @@ export function ProductPage() {
               <h5 className="text-dark mb-3">Опис:</h5>
               {error ? <p>{message(error)}</p> : <div className="description text-secondary lh-lg fs-5" dangerouslySetInnerHTML={{ __html: html }} />}
             </div>
-            <form className="d-flex flex-wrap gap-3 justify-content-between" onSubmit={(e) => {
+            <form id="buy" className="d-flex flex-wrap gap-3 justify-content-between" onSubmit={(e) => {
               e.preventDefault()
               add(p.id, Number(qty))
               toast(<>Додано в кошик. <Link to="/cart">Перейти до кошика</Link></>)
@@ -192,7 +164,7 @@ export function ProductPage() {
                 </div>
               )}
               <div className="d-grid gap-2 d-sm-flex flex-grow-1 justify-content-sm-end">
-                {p.available ? <button className="btn btn-primary btn-lg px-4 py-2"><Icon name="cart-plus" className="me-2" />В кошик</button> : <span className="btn btn-secondary btn-lg disabled">Немає в наявності</span>}
+                {p.available ? <button className="btn btn-primary btn-lg px-4 py-2 d-none d-md-inline-block"><Icon name="cart-plus" className="me-2" />В кошик</button> : <span className="btn btn-secondary btn-lg disabled">Немає в наявності</span>}
                 <Link to="/shop" className="btn btn-outline-secondary btn-lg px-4 py-2"><Icon name="arrow-left" className="me-2" />Назад</Link>
               </div>
             </form>
@@ -200,24 +172,39 @@ export function ProductPage() {
         </div>
       </div>
     </div>
+    {alike.length > 0 && (
+      <section className="row mt-5">
+        <div className="col-12"><h2 className="section-title border-bottom pb-2 mb-3"><Icon name="book" className="me-2 text-primary" />Схожі книги</h2></div>
+        {alike.map((x) => <div key={x.id} className="col-lg-3 col-6 mb-4"><Card p={x} /></div>)}
+      </section>
+    )}
+    {p.available && (
+      <div className="buy-bar d-md-none">
+        <div>{p.discount > 0 && <span className="text-decoration-line-through text-muted small d-block">{money(p.price)}</span>}<span className="price fs-5">{money(finalPrice(p))}</span></div>
+        <button form="buy" className="btn btn-primary btn-lg flex-grow-1"><Icon name="cart-plus" className="me-2" />В кошик</button>
+      </div>
+    )}
+    </>
   )
 }
 
-export function About() {
-  useTitle('Про нас')
+/** «Про нас» і сторінки, створені в адмінці. */
+export function InfoPage() {
+  const slug = useParams().slug ?? ABOUT
+  const { site } = useStore()
+  const page = site?.pages.find((p) => p.slug === slug)
+  useTitle(page?.title ?? 'RidneShop')
+  if (site && !page) return <NotFound />
   return (
-    <div className="row justify-content-center py-5">
-      <div className="col-lg-10">
-        <div className="card shadow-sm border-0">
-          <div className="card-body p-4">
-            <h1 className="mb-4 text-center">Про нас</h1>
-            <p className="mt-4">Ми розуміємо важливість доступу до літератури на рідній мові, особливо для тих, хто перебуває далеко від рідного дому. Наша мета – зробити процес замовлення та отримання книг як найпростішим і зручним, щоб ви могли насолоджуватися читанням, незалежно від вашого місця перебування.</p>
-            <p className="mt-4">Кожен день ми працюємо над тим, щоб надати вам широкий вибір книг, які вас цікавлять, а також забезпечити швидку та надійну доставку. Наша команда віддає перевагу якісному обслуговуванню та взаємодії з клієнтами, щоб кожен з вас відчував себе особливим.</p>
-            <p className="mt-4">Дякуємо вам, нашим клієнтам, за те, що обираєте нас. Ваша підтримка надихає нас на подальші досягнення та розвиток. Разом з вами ми змінюємо світ. Давайте разом продовжимо цей захоплюючий шлях!</p>
+    <WithCatalog>
+      {page && (
+        <div className="row justify-content-center py-5">
+          <div className="col-lg-10">
+            <div className="card shadow-sm border-0"><div className="card-body p-4"><h1 className="mb-4 text-center">{page.title}</h1><Html html={page.html} /></div></div>
           </div>
         </div>
-      </div>
-    </div>
+      )}
+    </WithCatalog>
   )
 }
 

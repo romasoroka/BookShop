@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { finalPrice, MAX_QTY, validateOrder } from '../shared/shop.ts'
+import { cleanSite, DEFAULT_SITE, isPhoto, pagePath, type Site, type SiteVersion } from '../shared/site.ts'
 import { STATUSES, type Image, type Order, type OrderForm, type OrderItem, type Product } from '../shared/types.ts'
 import { changePassword, isAdmin, login, logout } from './auth.ts'
 import { notify } from './telegram.ts'
@@ -48,20 +49,31 @@ const limited = async (env: Env, kind: string, ip = 'local') =>
 
 // ---------- Магазин ----------
 
+const LAST_SITE = 'SELECT data FROM site_versions ORDER BY id DESC LIMIT 1'
+const published = async (env: Env) => {
+  const data = await env.DB.prepare(LAST_SITE).first<string>('data')
+  return data ? cleanSite(JSON.parse(data)) : DEFAULT_SITE
+}
+
 app.get('/api/catalog', async (c) => {
-  const [cats, prods] = await c.env.DB.batch([
+  const [cats, prods, site] = await c.env.DB.batch([
     c.env.DB.prepare('SELECT id, name FROM categories ORDER BY name'),
     c.env.DB.prepare(
       `SELECT id, title, author, price, discount, best, kids, available, category_id AS categoryId,
               coalesce(images ->> '$[0].thumb', images ->> '$[0].url') AS image
        FROM products ORDER BY id DESC`,
     ),
+    c.env.DB.prepare(LAST_SITE),
   ])
   const products = (prods.results as Record<string, unknown>[]).map((p) => ({
     ...p, best: !!p.best, kids: !!p.kids, available: !!p.available,
   }))
   c.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=600')
-  return c.json({ categories: cats.results, products })
+  const saved = site.results[0] as { data: string } | undefined
+  const full = saved ? cleanSite(JSON.parse(saved.data)) : DEFAULT_SITE
+  // Приховане покупцям не віддаємо.
+  const visible: Site = { ...full, blocks: full.blocks.filter((b) => !b.hidden), pages: full.pages.filter((p) => !p.hidden) }
+  return c.json({ categories: cats.results, products, site: visible })
 })
 
 const findProduct = async (env: Env, id: string) => {
@@ -167,8 +179,6 @@ app.get('/api/admin/products', async (c) => {
   return c.json(results.map(toProduct))
 })
 
-const isPhoto = (v: unknown) => /^(https:\/\/|\/photos?\/)/.test(text(v))
-
 app.post('/api/admin/products', async (c) => {
   const b = await c.req.json<Partial<Product>>()
   const title = text(b.title), author = text(b.author), description = text(b.description)
@@ -250,6 +260,53 @@ app.delete('/api/admin/orders/:id', async (c) => {
   return c.json({ ok: true })
 })
 
+// ---------- Редактор сайту ----------
+
+const KEEP_VERSIONS = 30
+
+app.get('/api/admin/site', async (c) => {
+  const draft = await c.env.DB.prepare("SELECT value FROM settings WHERE key = 'site_draft'").first<string>('value')
+  const live = await published(c.env)
+  const { results } = await c.env.DB.prepare('SELECT id, created_at AS createdAt FROM site_versions ORDER BY id DESC').all<SiteVersion>()
+  return c.json({ site: draft ? cleanSite(JSON.parse(draft)) : live, live, hasDraft: !!draft, versions: results })
+})
+
+app.get('/api/admin/site/versions/:id', async (c) => {
+  const id = Number(c.req.param('id'))
+  if (id === 0) return c.json(DEFAULT_SITE)
+  const data = await c.env.DB.prepare('SELECT data FROM site_versions WHERE id = ?').bind(id).first<string>('data')
+  return data ? c.json(cleanSite(JSON.parse(data))) : c.json({ error: 'Версію не знайдено' }, 404)
+})
+
+const siteBody = async (req: { json: <T>() => Promise<T> }) => {
+  const data = JSON.stringify(cleanSite(await req.json<unknown>()))
+  return new TextEncoder().encode(data).length > 1.5e6 ? null : data // рядок у D1 — до 2 МБ
+}
+const TOO_BIG = { error: 'Забагато тексту на сайті. Скоротіть сторінки.' }
+
+app.put('/api/admin/site/draft', async (c) => {
+  const data = await siteBody(c.req)
+  if (!data) return c.json(TOO_BIG, 413)
+  await c.env.DB.prepare("INSERT INTO settings (key, value) VALUES ('site_draft', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").bind(data).run()
+  return c.json({ ok: true })
+})
+
+app.delete('/api/admin/site/draft', async (c) => {
+  await c.env.DB.prepare("DELETE FROM settings WHERE key = 'site_draft'").run()
+  return c.json({ ok: true })
+})
+
+app.post('/api/admin/site/publish', async (c) => {
+  const data = await siteBody(c.req)
+  if (!data) return c.json(TOO_BIG, 413)
+  await c.env.DB.batch([
+    c.env.DB.prepare('INSERT INTO site_versions (created_at, data) VALUES (?, ?)').bind(new Date().toISOString(), data),
+    c.env.DB.prepare("DELETE FROM settings WHERE key = 'site_draft'"),
+    c.env.DB.prepare('DELETE FROM site_versions WHERE id NOT IN (SELECT id FROM site_versions ORDER BY id DESC LIMIT ?)').bind(KEEP_VERSIONS),
+  ])
+  return c.json({ ok: true })
+})
+
 app.all('/api/*', (c) => c.json({ error: 'Не знайдено' }, 404))
 
 // ---------- Фото ----------
@@ -291,10 +348,18 @@ app.get('/product/:id', async (c) => {
 app.get('/sitemap.xml', async (c) => {
   const { results } = await c.env.DB.prepare('SELECT id FROM products').all<{ id: number }>()
   const origin = new URL(c.req.url).origin
-  const urls = ['/', '/shop', '/about', ...results.map((r) => `/product/${r.id}`)]
+  const urls = ['/', '/shop', ...(await published(c.env)).pages.filter((p) => !p.hidden).map(pagePath), ...results.map((r) => `/product/${r.id}`)]
   c.header('Content-Type', 'application/xml')
   return c.body(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${
     urls.map((u) => `<url><loc>${origin}${u}</loc></url>`).join('')}</urlset>`)
+})
+
+// Під час оновлення сайту сервер може ще не мати нового файлу й віддати замість нього головну сторінку.
+// Її не можна кешувати під адресою скрипта: у відвідувача сайт лишився б порожнім.
+app.get('/assets/*', async (c) => {
+  const res = await c.env.ASSETS.fetch(c.req.raw)
+  if (!res.headers.get('content-type')?.startsWith('text/html')) return res
+  return c.text('Не знайдено', 404, { 'Cache-Control': 'no-store' })
 })
 
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw))

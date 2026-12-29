@@ -1,7 +1,8 @@
 import { lazy, StrictMode, Suspense, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router'
-import { About, Home, NotFound, ProductPage, Shop } from './pages.tsx'
+import { Home, InfoPage, NotFound, ProductPage, Shop } from './pages.tsx'
+import { PreviewBridge } from './blocks.tsx'
 import { CartPage, Checkout } from './checkout.tsx'
 import { DialogProvider } from './dialogs.tsx'
 import { Footer, Header } from './layout.tsx'
@@ -23,13 +24,17 @@ function OldProduct() {
 }
 
 // Після нового деплою файли старої версії зникають: відкрита вкладка перезавантажується й бере нові.
-window.addEventListener('vite:preloadError', () => { if (performance.now() > 10_000) location.reload() })
+declare global { interface Window { retryAssets: () => void } }
+window.addEventListener('vite:preloadError', () => window.retryAssets())
+// Сайт пропрацював — лічильник спроб з index.html починається спочатку.
+setTimeout(() => { try { sessionStorage.removeItem('retry') } catch { /* сховище вимкнено */ } }, 15_000)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <StoreProvider><DialogProvider>
         <ScrollTop />
+        <PreviewBridge />
         <Header />
         <main className="container main-content mb-5">
           <Suspense fallback={null}>
@@ -39,7 +44,8 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/product/:id" element={<ProductPage />} />
               <Route path="/cart" element={<CartPage />} />
               <Route path="/checkout" element={<Checkout />} />
-              <Route path="/about" element={<About />} />
+              <Route path="/about" element={<InfoPage />} />
+              <Route path="/info/:slug" element={<InfoPage />} />
               <Route path="/admin/*" element={<Admin />} />
               {['/Customer/Home/Details', '/Home/Details'].map((p) => <Route key={p} path={p} element={<OldProduct />} />)}
               {['/Customer/Home/Shop', '/Home/Shop'].map((p) => <Route key={p} path={p} element={<Navigate replace to="/shop" />} />)}

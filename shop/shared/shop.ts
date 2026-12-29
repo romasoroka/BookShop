@@ -28,3 +28,24 @@ export function validateOrder(f: OrderForm): FormErrors {
   if (f.comment.length > 500) e.comment = 'Не більше 500 символів'
   return e
 }
+
+type Similar = { id: number; author: string; categoryId: number; available: boolean }
+
+/** Книги в наявності з тієї ж категорії (серії — теж категорії), першими того самого автора; далі решта книг автора. */
+export function similar<T extends Similar>(all: T[], to: Similar, limit = 4): T[] {
+  const score = (p: T) => (p.categoryId === to.categoryId ? 2 : 0) + (p.author === to.author ? 1 : 0)
+  return all.filter((p) => p.id !== to.id && p.available && score(p) > 0).sort((a, b) => score(b) - score(a)).slice(0, limit)
+}
+
+export const SORTS = { '': 'Спочатку рекомендовані', new: 'Спочатку новіші', cheap: 'Від дешевших', costly: 'Від дорожчих' } as const
+
+/** Сортує каталог. Книги, яких немає в наявності, завжди в кінці. */
+export function sortProducts<T extends { id: number; price: number; discount: number; available: boolean; best: boolean }>(list: T[], sort: string): T[] {
+  const by = (a: T, b: T) => {
+    if (sort === 'cheap') return finalPrice(a) - finalPrice(b)
+    if (sort === 'costly') return finalPrice(b) - finalPrice(a)
+    if (sort === 'new') return b.id - a.id
+    return Number(b.best) - Number(a.best)
+  }
+  return [...list].sort((a, b) => Number(b.available) - Number(a.available) || by(a, b) || b.id - a.id)
+}

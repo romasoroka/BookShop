@@ -8,6 +8,22 @@
     <meta property="og:title" content="RidneShop — українські книги в Польщі" />
     <meta property="og:image" content="/logo.png" />
     <meta name="theme-color" content="#E0AA3E" />
+    <script>
+      // Файл сайту не завантажився (наприклад, саме йде оновлення): беремо його повз кеш і перезавантажуємо, до 5 разів.
+      window.retryAssets = function () {
+        var n = 0
+        try { n = Number(sessionStorage.getItem('retry')) || 0; sessionStorage.setItem('retry', n + 1) } catch (e) { return }
+        if (n >= 5) return
+        setTimeout(function () {
+          var urls = [].map.call(document.querySelectorAll('script[src], link[href*="/assets/"]'), function (x) { return x.src || x.href })
+          Promise.all(urls.map(function (u) { return fetch(u, { cache: 'reload' }).catch(function () {}) })).then(function () { location.reload() })
+        }, n * 1500)
+      }
+      window.addEventListener('error', function (e) {
+        var url = e.target && (e.target.src || e.target.href)
+        if (url && url.indexOf('/assets/') > 0) window.retryAssets()
+      }, true)
+    </script>
     <link rel="icon" type="image/png" href="/logo.png" />
     <link rel="preload" href="/api/catalog" as="fetch" crossorigin="anonymous" />
   </head>

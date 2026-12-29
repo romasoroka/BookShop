@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router'
+import { ABOUT, pagePath } from '../shared/site.ts'
 import { api } from './api.ts'
+import { SmartLink } from './blocks.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { useStore } from './store.tsx'
 
-const MENU: [string, string, IconName][] = [['/', 'Головна', 'house'], ['/shop', 'Магазин', 'shop'], ['/about', 'Про нас', 'info-circle']]
-const ADMIN: [string, string, IconName][] = [['/admin/categories', 'Категорії', 'tags'], ['/admin/products', 'Товари', 'box-seam'], ['/admin/orders', 'Замовлення', 'receipt'], ['/admin/password', 'Змінити пароль', 'key']]
+const MENU: [string, string, IconName][] = [['/', 'Головна', 'house'], ['/shop', 'Магазин', 'shop']]
+const ADMIN: [string, string, IconName][] = [['/admin/site', 'Вигляд сайту', 'palette'], ['/admin/categories', 'Категорії', 'tags'], ['/admin/products', 'Товари', 'box-seam'], ['/admin/orders', 'Замовлення', 'receipt'], ['/admin/password', 'Змінити пароль', 'key']]
 
 export function Header() {
-  const { count, admin } = useStore()
+  const { count, admin, site } = useStore()
   const [menu, setMenu] = useState(false)
   const location = useLocation()
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -24,6 +26,7 @@ export function Header() {
 
   return (
     <>
+      {site?.notice.on && site.notice.text && <div className="notice-bar">{site.notice.link ? <SmartLink to={site.notice.link}>{site.notice.text}</SmartLink> : site.notice.text}</div>}
       <header className="site-header">
         <nav className="navbar navbar-light border-bottom">
           <div className="container-fluid flex-nowrap">
@@ -44,6 +47,7 @@ export function Header() {
         <div className="sidebar-header"><span className="navbar-brand">RidneShop.pl</span><button ref={closeRef} className="close-btn" aria-label="Закрити меню" onClick={() => setMenu(false)}><Icon name="x-lg" /></button></div>
         <nav className="sidebar-content">
           {MENU.map(([to, label, icon]) => <NavLink key={to} to={to} end={to === '/'}><Icon name={icon} />{label}</NavLink>)}
+          {site?.pages.filter((p) => !p.hidden).map((p) => <NavLink key={p.slug} to={pagePath(p)}><Icon name={p.slug === ABOUT ? 'info-circle' : 'file-earmark-text'} />{p.title}</NavLink>)}
           {admin && <><hr className="mx-3" /><p className="px-3 mb-1 text-muted small">Менеджмент (адмін)</p>{ADMIN.map(([to, label, icon]) => <NavLink key={to} to={to}><Icon name={icon} />{label}</NavLink>)}</>}
         </nav>
       </div>
@@ -87,24 +91,26 @@ function UserMenu() {
 }
 
 export function Footer() {
-  if (useLocation().pathname !== '/') return null // як на старому сайті: лише на головній
+  const { pathname } = useLocation()
+  const { site } = useStore()
+  if (pathname !== '/' || !site) return null // як на старому сайті: лише на головній
+  const { phone, email, instagram, instagramName, instagramCaption } = site.contacts
+  const pages = site.pages.filter((p) => !p.hidden)
   return (
     <footer className="footer">
       <div className="container">
         <h3 className="text-primary"><strong>Зв'язок з нами</strong></h3>
         <div className="row justify-content-between align-items-center text-start">
           <div className="col-7 col-md-4">
-            <p className="caption">Телефон</p>
-            <p><Icon name="telephone-fill" className="me-1" /> <a href="tel:+48517922424">+48 517 922 424</a></p>
-            <p className="caption">Електронна пошта</p>
-            <p><Icon name="envelope-fill" className="fs-5 me-1" /> <a href="mailto:svitlanabon95@gmail.com">svitlanabon95@gmail.com</a></p>
+            {phone && <><p className="caption">Телефон</p><p><Icon name="telephone-fill" className="me-1" /> <a href={`tel:${phone.replace(/[^+\d]/g, '')}`}>{phone}</a></p></>}
+            {email && <><p className="caption">Електронна пошта</p><p><Icon name="envelope-fill" className="fs-5 me-1" /> <a href={`mailto:${email}`}>{email}</a></p></>}
           </div>
           <div className="col-md-4 d-none d-md-block text-center"><img src="/logo.png" alt="RidneShop.pl" width="110" height="110" loading="lazy" /></div>
           <div className="col-5 col-md-4 ps-md-5">
-            <p className="caption">Для дітей</p>
-            <p><Icon name="instagram" className="fs-5 me-1" /> <a href="https://www.instagram.com/happy.kids.pl" target="_blank" rel="noreferrer">HappyKids.pl</a></p>
+            {instagram && <>{instagramCaption && <p className="caption">{instagramCaption}</p>}<p><Icon name="instagram" className="fs-5 me-1" /> <a href={instagram} target="_blank" rel="noreferrer">{instagramName || 'Instagram'}</a></p></>}
           </div>
         </div>
+        {pages.length > 1 && <p className="footer-links">{pages.map((p) => <Link key={p.slug} to={pagePath(p)}>{p.title}</Link>)}</p>}
       </div>
     </footer>
   )

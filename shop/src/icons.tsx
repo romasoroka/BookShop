@@ -44,10 +44,30 @@ import ListUl from 'bootstrap-icons/icons/list-ul.svg?raw'
 import ListOl from 'bootstrap-icons/icons/list-ol.svg?raw'
 import Eraser from 'bootstrap-icons/icons/eraser.svg?raw'
 import CaretDownFill from 'bootstrap-icons/icons/caret-down-fill.svg?raw'
+import ArrowUp from 'bootstrap-icons/icons/arrow-up.svg?raw'
+import ArrowDown from 'bootstrap-icons/icons/arrow-down.svg?raw'
+import EyeSlashFill from 'bootstrap-icons/icons/eye-slash-fill.svg?raw'
+import Link45deg from 'bootstrap-icons/icons/link-45deg.svg?raw'
+import Palette from 'bootstrap-icons/icons/palette.svg?raw'
+import TypeH3 from 'bootstrap-icons/icons/type-h3.svg?raw'
+import FileEarmarkText from 'bootstrap-icons/icons/file-earmark-text.svg?raw'
+import Phone from 'bootstrap-icons/icons/phone.svg?raw'
+import Display from 'bootstrap-icons/icons/display.svg?raw'
+import MegaphoneFill from 'bootstrap-icons/icons/megaphone-fill.svg?raw'
 import Key from 'bootstrap-icons/icons/key.svg?raw'
 import CaretUpFill from 'bootstrap-icons/icons/caret-up-fill.svg?raw'
 
 const ICONS = {
+  'arrow-up': ArrowUp,
+  'arrow-down': ArrowDown,
+  'eye-slash-fill': EyeSlashFill,
+  'link-45deg': Link45deg,
+  'palette': Palette,
+  'type-h3': TypeH3,
+  'file-earmark-text': FileEarmarkText,
+  'phone': Phone,
+  'display': Display,
+  'megaphone-fill': MegaphoneFill,
   'key': Key,
   'list': List,
   'cart': Cart,

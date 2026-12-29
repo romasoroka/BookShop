@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { finalPrice, money } from '../shared/shop.ts'
+import { safeLink } from '../shared/site.ts'
 import type { ProductCard } from '../shared/types.ts'
 import { Icon } from './icons.tsx'
 import { useStore } from './store.tsx'
@@ -58,11 +59,15 @@ export const Panel = ({ title, children }: { title: ReactNode; children: ReactNo
 const ALLOWED = new Set(['P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'UL', 'OL', 'LI', 'DIV', 'SPAN', 'H3', 'H4', 'H5', 'H6'])
 
 /** Описи зберігаються як HTML зі старого редактора: лишаємо тільки просте форматування без атрибутів. */
-export function cleanHtml(html: string): string {
+export function cleanHtml(html: string, links = false): string {
   const doc = new DOMParser().parseFromString(html, 'text/html')
   doc.querySelectorAll('script, style, iframe, object, template, svg, math').forEach((e) => e.remove())
   for (const el of [...doc.body.querySelectorAll('*')]) {
-    if (ALLOWED.has(el.tagName)) for (const a of [...el.attributes]) el.removeAttribute(a.name)
+    if (links && el.tagName === 'A' && safeLink(el.getAttribute('href') ?? '')) {
+      const href = safeLink(el.getAttribute('href')!)
+      for (const a of [...el.attributes]) el.removeAttribute(a.name)
+      el.setAttribute('href', href)
+    } else if (ALLOWED.has(el.tagName)) for (const a of [...el.attributes]) el.removeAttribute(a.name)
     else el.replaceWith(...el.childNodes)
   }
   return doc.body.innerHTML

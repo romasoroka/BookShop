@@ -12,7 +12,7 @@
     "directory": "dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/product/*", "/photo/*", "/sitemap.xml"]
+    "run_worker_first": ["/api/*", "/assets/*", "/product/*", "/photo/*", "/sitemap.xml"]
   },
   "d1_databases": [
     {

@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 import { convert } from '../scripts/import-from-postgres.ts'
-import { finalPrice, validateOrder } from '../shared/shop.ts'
+import { finalPrice, similar, sortProducts, validateOrder } from '../shared/shop.ts'
+import { cleanSite, DEFAULT_SITE, slugify } from '../shared/site.ts'
 import { orderMessage } from '../worker/telegram.ts'
 
 const form = { name: 'Оля', phone: '+48 517 922 424', email: '', address: 'Długa 1', city: 'Kraków', postalCode: '30-001', paymentMethod: 'Card', comment: '' }
@@ -12,6 +13,33 @@ const form = { name: 'Оля', phone: '+48 517 922 424', email: '', address: 'D�
 test('знижка рахується в грошах без похибок', () => {
   assert.equal(finalPrice({ price: 4999, discount: 15 }), 4249)
   assert.equal(finalPrice({ price: 1999, discount: 0 }), 1999)
+})
+
+test('сортування: без наявності завжди в кінці, ціна зі знижкою', () => {
+  const p = (id: number, price: number, discount = 0, available = true, best = false) => ({ id, price, discount, available, best })
+  const list = [p(1, 500), p(2, 1000, 60), p(3, 100, 0, false), p(4, 700, 0, true, true)]
+  const ids = (s: string) => sortProducts(list, s).map((x) => x.id)
+  assert.deepEqual([ids('cheap'), ids('costly'), ids('new'), ids('')], [[2, 1, 4, 3], [4, 1, 2, 3], [4, 2, 1, 3], [4, 2, 1, 3]])
+})
+
+test('схожі: спершу серія й автор, без самої книги і без відсутніх', () => {
+  const p = (id: number, categoryId: number, author: string, available = true) => ({ id, categoryId, author, available })
+  const all = [p(1, 1, 'А'), p(2, 1, 'Б'), p(3, 2, 'А'), p(4, 1, 'А'), p(5, 1, 'А', false), p(6, 3, 'В')]
+  assert.deepEqual(similar(all, all[0]).map((x) => x.id), [4, 2, 3])
+})
+
+test('вміст сайту: стандартний не змінюється, небезпечне відкидається', () => {
+  assert.deepEqual(cleanSite(DEFAULT_SITE), DEFAULT_SITE)
+  const s = cleanSite({
+    notice: { on: 1, text: 'x', link: 'javascript:alert(1)' }, contacts: { instagram: '//evil.pl' },
+    blocks: [{ type: 'evil' }, { type: 'banner', image: 'data:x', link: '/shop' }, { type: 'products', source: 'toString', limit: 999 }],
+    pages: [{ title: 'Оплата' }, { title: 'Оплата' }, { title: 'x', slug: '../Admin' }],
+  })
+  assert.deepEqual([s.notice.link, s.contacts.instagram, s.blocks.length], ['', '', 2])
+  assert.ok(s.blocks[0].type === 'banner' && s.blocks[0].image === '' && s.blocks[1].type === 'products' && s.blocks[1].source === 'new' && s.blocks[1].limit === 24)
+  assert.deepEqual(s.pages.map((p) => p.slug), ['about', 'oplata', 'oplata-2', 'admin'])
+  assert.deepEqual(cleanSite(null).blocks, [])
+  assert.equal(slugify('Доставка й оплата'), 'dostavka-i-oplata')
 })
 
 test('перевірка форми', () => {

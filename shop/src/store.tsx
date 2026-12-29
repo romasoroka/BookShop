@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { MAX_QTY } from '../shared/shop.ts'
+import { DEFAULT_SITE, type Site } from '../shared/site.ts'
 import type { Catalog, ProductCard } from '../shared/types.ts'
 import { api, message } from './api.ts'
 
@@ -15,6 +16,9 @@ function readCart(): Cart {
 
 interface Store {
   catalog: Catalog | null
+  /** Вміст сайту; у вікні перегляду — чернетка з редактора. */
+  site: Site | null
+  setPreview: (site: Site) => void
   error: string | null
   reload: (fresh?: boolean) => Promise<void>
   lines: { product: ProductCard; qty: number }[]
@@ -32,6 +36,7 @@ export const useStore = () => useContext(Ctx)
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null)
+  const [preview, setPreview] = useState<Site | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [cart, setCart] = useState<Cart>(readCart)
   const [admin, setAdminState] = useState(() => { try { return localStorage.getItem('admin') === '1' } catch { return false } })
@@ -42,7 +47,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const reload = useCallback(async (fresh = false) => {
     setError(null)
-    try { setCatalog(await api<Catalog>('/catalog', fresh ? { cache: 'reload' } : {})) } catch (e) { setError(message(e)) }
+    try {
+      const c = await api<Catalog>('/catalog', fresh ? { cache: 'reload' } : {})
+      setCatalog(c.site ? c : { ...c, site: DEFAULT_SITE }) // відповідь старої версії з кешу браузера
+    } catch (e) { setError(message(e)) }
   }, [])
   useEffect(() => { void reload() }, [reload])
 
@@ -72,13 +80,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return next
     })
     return {
-      catalog, error, reload, lines, admin, setAdmin,
+      catalog, site: preview ?? catalog?.site ?? null, setPreview, error, reload, lines, admin, setAdmin,
       count: (catalog ? lines.map((l) => l.qty) : Object.values(cart)).reduce((a, b) => a + b, 0),
       setQty: set,
       add: (id, qty) => set(id, (readCart()[id] ?? 0) + qty),
       clear: () => update(() => ({})),
     }
-  }, [catalog, error, cart, reload, update, admin, setAdmin])
+  }, [catalog, preview, error, cart, reload, update, admin, setAdmin])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

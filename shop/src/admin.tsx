@@ -1,25 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router'
 import { finalPrice, money } from '../shared/shop.ts'
 import { PAYMENT, STATUSES, type Category, type Image, type Order, type Product } from '../shared/types.ts'
+import { RichText, shrink, useData } from './admin-ui.tsx'
 import { api, ApiError, message } from './api.ts'
 import { useDialogs } from './dialogs.tsx'
 import { Icon, type IconName } from './icons.tsx'
+import { SiteEditor } from './site-editor.tsx'
 import { useStore } from './store.tsx'
 import { cleanHtml, Cover, Panel, useTitle } from './ui.tsx'
-
-/** Дані адмінки. Якщо сесія закінчилась, повертає на вхід. */
-function useData<T>(path: string) {
-  const { setAdmin } = useStore()
-  const { toast } = useDialogs()
-  const [data, setData] = useState<T | null>(null)
-  const load = useCallback(() => api<T>(path).then(setData, (e) => {
-    if (e instanceof ApiError && e.status === 401) setAdmin(false)
-    else toast(message(e), true)
-  }), [path])
-  useEffect(() => { void load() }, [load])
-  return { data, load }
-}
 
 export default function Admin() {
   useTitle('Адмінка')
@@ -34,6 +23,7 @@ export default function Admin() {
       <Route path="products/:id" element={<Editor />} />
       <Route path="categories" element={<Categories />} />
       <Route path="categories/:id" element={<CategoryEditor />} />
+      <Route path="site" element={<SiteEditor />} />
       <Route path="password" element={<Password />} />
     </Routes>
   )
@@ -256,25 +246,6 @@ function Products() {
   )
 }
 
-/** Зменшує фото в браузері: повне до 1200px і мініатюра до 400px. */
-async function shrink(file: File, max: number): Promise<Blob> {
-  const bmp = await createImageBitmap(file)
-  const k = Math.min(1, max / Math.max(bmp.width, bmp.height))
-  const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) })
-  const g = canvas.getContext('2d')!
-  g.fillStyle = '#fff'
-  g.fillRect(0, 0, canvas.width, canvas.height)
-  g.drawImage(bmp, 0, 0, canvas.width, canvas.height)
-  bmp.close()
-  const to = (type: string) => new Promise<Blob | null>((ok) => canvas.toBlob(ok, type, 0.82))
-  const webp = await to('image/webp')
-  const blob = webp?.type === 'image/webp' ? webp : await to('image/jpeg') // старі Safari не вміють webp
-  if (!blob) throw new Error('Не вдалося обробити фото')
-  return blob
-}
-
-const TOOLS: [string, string, IconName][] = [['bold', 'Жирний', 'type-bold'], ['italic', 'Курсив', 'type-italic'], ['underline', 'Підкреслений', 'type-underline'], ['insertOrderedList', 'Нумерований список', 'list-ol'], ['insertUnorderedList', 'Список', 'list-ul'], ['removeFormat', 'Прибрати форматування', 'eraser']]
-
 function Editor() {
   const { id } = useParams()
   const isNew = id === 'new'
@@ -286,7 +257,6 @@ function Editor() {
   const [p, setP] = useState<Product | null>(null)
   const [price, setPrice] = useState('')
   const [busy, setBusy] = useState('')
-  const editor = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!all) return
@@ -295,7 +265,6 @@ function Editor() {
     setP(x)
     setPrice(x.price ? String(x.price / 100) : '')
   }, [all, id])
-  useEffect(() => { if (p && editor.current) editor.current.innerHTML = cleanHtml(p.description) }, [p?.id])
 
   if (!p) return <div className="skeleton mt-4" aria-busy="true" />
   const set = (patch: Partial<Product>) => setP((x) => x && { ...x, ...patch })
@@ -320,7 +289,7 @@ function Editor() {
     if (!(grosze > 0)) return toast('Вкажіть ціну', true)
     setBusy('Зберігаємо…')
     try {
-      await api('/admin/products', { json: { ...p, price: grosze, description: cleanHtml(editor.current!.innerHTML) } })
+      await api('/admin/products', { json: { ...p, price: grosze, description: cleanHtml(p!.description) } })
       void reload(true)
       toast(isNew ? 'Товар створено' : 'Товар оновлено')
       navigate('/admin/products')
@@ -336,11 +305,7 @@ function Editor() {
         <div className="col-lg-9">
           <div className="border p-3">
             <div className="form-floating py-2"><input id="title" className="form-control border-0 shadow" placeholder="Назва" required value={p.title} onChange={(e) => set({ title: e.target.value })} /><label htmlFor="title">Назва</label></div>
-            <div className="py-2">
-              <span id="desc" className="ms-2 text-muted">Опис</span>
-              <div className="rich-tools">{TOOLS.map(([cmd, label, icon]) => <button key={cmd} type="button" title={label} aria-label={label} onMouseDown={(e) => e.preventDefault()} onClick={() => { editor.current?.focus(); document.execCommand(cmd) }}><Icon name={icon} /></button>)}</div>
-              <div ref={editor} className="rich" contentEditable suppressContentEditableWarning role="textbox" aria-multiline aria-labelledby="desc" />
-            </div>
+            <RichText key={p.id} label="Опис" html={p.description} onChange={(description) => set({ description })} />
             <div className="form-floating py-2"><input id="author" className="form-control border-0 shadow" placeholder="Автор" required value={p.author} onChange={(e) => set({ author: e.target.value })} /><label htmlFor="author">Автор</label></div>
             <div className="row">
               <div className="col-sm-6"><div className="form-floating py-2"><input id="price" className="form-control border-0 shadow" inputMode="decimal" placeholder="Ціна" required value={price} onChange={(e) => setPrice(e.target.value)} /><label htmlFor="price">Ціна, zł</label></div></div>

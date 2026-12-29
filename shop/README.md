@@ -5,6 +5,8 @@ React + TypeScript, API на Hono, все в одному Cloudflare Worker. Б�
 
 Забутий пароль: `npx wrangler secret put ADMIN_PASSWORD` з новим значенням. Воно скасовує пароль, заданий в адмінці.
 
+Тексти, головну, сторінки, контакти й оголошення власник міняє в адмінці: «Вигляд сайту». Початковий вміст — `DEFAULT_SITE` у `shared/site.ts`, опубліковані версії — таблиця `site_versions`.
+
 ## Локально
 
 ```
