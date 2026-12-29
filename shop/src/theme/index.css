@@ -1,0 +1,4 @@
+/* Порядок такий самий, як на старому сайті: Lux, поверх нього Bootstrap, далі власні стилі. */
+@import './lux.css';
+@import 'bootstrap/dist/css/bootstrap.css';
+@import './site.css';

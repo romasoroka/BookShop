@@ -1,0 +1,4 @@
+# Скопіюй у .dev.vars для локального запуску. Справжні ключі в Git не додавай.
+ADMIN_PASSWORD=
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
